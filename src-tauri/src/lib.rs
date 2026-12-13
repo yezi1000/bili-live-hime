@@ -16,6 +16,9 @@ pub type AppState = Arc<Mutex<ConnectionState>>;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // The HTTP plugin and Edge TTS enable different rustls providers.
+    // Select one before either client opens its first TLS connection.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let app = tauri::Builder::default()
         .manage(AppState::new(Mutex::new(ConnectionState { handle: None })))
         .plugin(tauri_plugin_fs::init())
