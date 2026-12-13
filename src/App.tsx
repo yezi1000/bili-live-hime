@@ -15,6 +15,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FloatingComments } from "@/view/floating-comments";
 import { DetachedComments } from "@/view/detached-comments";
 import { listen } from "@tauri-apps/api/event";
+import { enableDanmuSpeech } from "@/utils/danmu-tts";
 
 type AuthState = "loading" | "login" | "authenticated";
 
@@ -28,6 +29,15 @@ export default function App() {
   const isInitialized = useConfigStore((state) => state.isInitialized);
   const theme = useConfigStore((state) => state.config.theme);
   const initListeners = useWsStore((state) => state.initListeners);
+  const enabled = useConfigStore((s) => s.config.edgeTtsEnabled);
+  const voice = useConfigStore((s) => s.config.edgeTtsVoice);
+
+  // Both webviews receive the same events. Only the main one may speak.
+  useEffect(() => {
+    if (getCurrentWindow().label !== "main" || authState !== "authenticated")
+      return;
+    if (enabled) return enableDanmuSpeech(voice);
+  }, [authState, enabled, voice]);
 
   useEffect(() => {
     const listener = initListeners();

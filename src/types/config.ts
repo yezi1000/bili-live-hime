@@ -35,6 +35,8 @@ export interface AppConfig {
   cookies: AppCookie[];
   areaList: ParentArea[];
   theme: "light" | "dark";
+  edgeTtsEnabled: boolean;
+  edgeTtsVoice: string;
   uid: number;
   avatar: string | null;
   username: string | null;
@@ -54,6 +56,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   cookies: [],
   areaList: [],
   theme: "light",
+  edgeTtsEnabled: false,
+  edgeTtsVoice: "zh-CN-XiaoxiaoNeural",
   uid: 0,
   avatar: null,
   username: null,

@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { InteractWordV2 } from "@/protos/InteractWordV2";
 import { toast } from "sonner";
+import { enqueueDanmu, stopDanmuSpeech } from "@/utils/danmu-tts";
 
 interface MessageEvent {
   payload: string;
@@ -82,6 +83,7 @@ export const useWsStore = create<WsState>((set) => ({
       "connection-closed",
       (event) => {
         console.log("Disconnected:", event.payload);
+        stopDanmuSpeech();
         set({ connected: false, connecting: false });
       },
     );
@@ -107,6 +109,7 @@ export const useWsStore = create<WsState>((set) => ({
                 },
               ],
             }));
+            enqueueDanmu(obj["info"][1]);
             break;
           case "WATCHED_CHANGE":
             set(() => ({
@@ -226,6 +229,7 @@ export const useWsStore = create<WsState>((set) => ({
     set({ connecting: true });
     try {
       await invoke("comment_disconnect");
+      stopDanmuSpeech();
       set({ connecting: false, connected: false });
     } catch (error) {
       toast.error(`disconnect error: ${(error as Error).message}`);

@@ -1,5 +1,6 @@
 mod commands;
 mod connection;
+mod edge_tts;
 mod utils;
 
 use crate::commands::{comment_connect, comment_disconnect, comment_is_connected};
@@ -39,7 +40,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             comment_connect,
             comment_disconnect,
-            comment_is_connected
+            comment_is_connected,
+            edge_tts::synthesize_edge_tts
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application");
