@@ -1,12 +1,17 @@
 mod commands;
 mod connection;
 mod edge_tts;
+mod fish_key;
+mod fish_tts;
 mod utils;
 
 use crate::commands::{comment_connect, comment_disconnect, comment_is_connected};
 use std::sync::Arc;
 use tauri::{Manager, PhysicalPosition, RunEvent, WindowEvent};
 use tokio::sync::Mutex;
+
+// A 20-character nickname, “说，” and 60 characters of chat.
+const MAX_SPEECH_CHARS: usize = 20 + 2 + 60;
 
 pub struct ConnectionState {
     handle: Option<tokio::task::JoinHandle<()>>,
@@ -44,7 +49,10 @@ pub fn run() {
             comment_connect,
             comment_disconnect,
             comment_is_connected,
-            edge_tts::synthesize_edge_tts
+            edge_tts::synthesize_edge_tts,
+            fish_key::fish_key_status,
+            fish_key::set_fish_key,
+            fish_tts::synthesize_fish_tts
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application");

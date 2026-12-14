@@ -29,7 +29,7 @@ fn speech_config(voice: &str) -> Result<SpeechConfig, &'static str> {
 
 // msedge-tts inserts the text into SSML verbatim. Never interpret chat as markup.
 fn speech_text(text: &str) -> Result<String, &'static str> {
-    if text.chars().count() > 60 {
+    if text.chars().count() > crate::MAX_SPEECH_CHARS {
         return Err("播报文本过长");
     }
     let mut escaped = String::with_capacity(text.len());
@@ -94,8 +94,9 @@ mod tests {
     #[test]
     fn limits_plain_text_before_escaping() {
         assert!(speech_text(" \0\n\u{ffff}").is_err());
-        assert!(speech_text(&"弹".repeat(61)).is_err());
-        assert!(speech_text(&"弹".repeat(60)).is_ok());
+        let full = format!("{}说，{}", "名".repeat(20), "弹".repeat(60));
+        assert!(speech_text(&full).is_ok());
+        assert!(speech_text(&format!("{full}！")).is_err());
         assert_eq!(
             speech_text("A&B <语音>\0").unwrap(),
             "A&amp;B &lt;语音&gt; "
@@ -118,7 +119,7 @@ mod tests {
     async fn live_voices_return_mp3() {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         for voice in VOICES {
-            let mp3 = synthesize("你好，这是弹幕播报测试。", voice)
+            let mp3 = synthesize("小明说，今天玩什么游戏？", voice)
                 .await
                 .unwrap_or_else(|err| panic!("{voice}: {err}"));
             assert!(

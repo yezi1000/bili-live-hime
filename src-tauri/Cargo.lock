@@ -309,6 +309,7 @@ dependencies = [
  "flate2",
  "futures",
  "msedge-tts",
+ "reqwest 0.13.5",
  "rustls",
  "serde",
  "serde_json",
@@ -319,6 +320,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tokio",
  "tokio-util",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

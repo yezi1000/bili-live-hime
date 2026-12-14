@@ -37,6 +37,9 @@ export interface AppConfig {
   theme: "light" | "dark";
   edgeTtsEnabled: boolean;
   edgeTtsVoice: string;
+  ttsBackend: "edge" | "fish";
+  fishTtsModel: "s3-pro-free" | "s3-pro";
+  fishVoiceId: string;
   uid: number;
   avatar: string | null;
   username: string | null;
@@ -58,6 +61,9 @@ export const DEFAULT_CONFIG: AppConfig = {
   theme: "light",
   edgeTtsEnabled: false,
   edgeTtsVoice: "zh-CN-XiaoxiaoNeural",
+  ttsBackend: "edge",
+  fishTtsModel: "s3-pro-free",
+  fishVoiceId: "",
   uid: 0,
   avatar: null,
   username: null,

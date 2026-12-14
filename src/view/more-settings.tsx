@@ -13,13 +13,11 @@ import { useConfigStore } from "@/store/config";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button } from "@/components/ui/button";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { testDanmuSpeech } from "@/utils/danmu-tts";
+import { TtsSettings } from "@/components/tts-settings";
 
 export function MoreSettings() {
   const theme = useConfigStore.getState().config.theme;
   const updateConfig = useConfigStore((state) => state.updateConfig);
-  const enabled = useConfigStore((s) => s.config.edgeTtsEnabled);
-  const voice = useConfigStore((s) => s.config.edgeTtsVoice);
 
   return (
     <div className="space-y-6">
@@ -53,35 +51,7 @@ export function MoreSettings() {
           />
         </CardContent>
       </Card>
-      <Card>
-        <CardContent className="space-y-3 py-1">
-          <div className="flex items-center justify-between">
-            <Label htmlFor="danmu-tts">Edge TTS 弹幕播报</Label>
-            <Switch
-              id="danmu-tts"
-              checked={enabled}
-              onCheckedChange={(checked) => updateConfig({ edgeTtsEnabled: checked })}
-            />
-          </div>
-          <p className="text-xs text-muted-foreground">
-            开启后将普通弹幕正文发送给微软在线合成语音。切换音色或试听会清空队列。
-          </p>
-          <div className="flex items-center gap-3">
-            <select
-              aria-label="播报音色"
-              className="rounded-md border bg-background p-2 text-sm"
-              value={voice}
-              onChange={(e) => updateConfig({ edgeTtsVoice: e.target.value })}>
-              <option value="zh-CN-XiaoxiaoNeural">晓晓 · 普通话</option>
-              <option value="zh-CN-YunxiNeural">云希 · 普通话</option>
-              <option value="zh-HK-HiuMaanNeural">曉曼 · 粤语</option>
-            </select>
-            <Button variant="outline" disabled={!enabled} onClick={testDanmuSpeech}>
-              试听
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+      <TtsSettings />
       <div className="space-y-1">
         <Button
           variant="ghost"

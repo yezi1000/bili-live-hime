@@ -94,23 +94,32 @@ export const useWsStore = create<WsState>((set) => ({
         const { payload } = event.payload;
         const obj = JSON.parse(payload);
         switch (obj["cmd"]) {
-          case "DANMU_MSG":
+          case "DANMU_MSG": {
+            const info = obj.info;
+            const message = info?.[1];
+            if (typeof message !== "string") break;
+            const user = info[0]?.[15]?.user?.base;
+            const username =
+              [user?.name, info[2]?.[1]].find(
+                (name) => typeof name === "string" && name.trim(),
+              ) ?? "观众";
             set((state) => ({
               messageId: state.messageId++,
               regularMessages: [
                 ...state.regularMessages,
                 {
                   id: String(state.messageId),
-                  username: obj["info"][0][15]["user"]["base"]["name"],
-                  message: obj["info"][1],
+                  username,
+                  message,
                   timestamp: new Date(),
                   type: "chat",
-                  avatar: obj["info"][0][15]["user"]["base"]["face"],
+                  avatar: user?.face,
                 },
               ],
             }));
-            enqueueDanmu(obj["info"][1]);
+            enqueueDanmu(username, message);
             break;
+          }
           case "WATCHED_CHANGE":
             set(() => ({
               watchedUser: obj["data"]["num"],
