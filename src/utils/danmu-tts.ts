@@ -162,9 +162,9 @@ function pump() {
           cooldown = undefined;
           pump();
         }, 30000);
-      } else {
-        pump();
       }
+      // A preview queued during synthesis can run even while automatic speech waits.
+      pump();
     });
 }
 

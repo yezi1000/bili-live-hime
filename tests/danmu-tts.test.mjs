@@ -207,6 +207,31 @@ for (const prepared of [true, false]) {
   });
 }
 
+test("a queued preview starts as soon as Fish auto narration fails", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  configureDanmuSpeech(paidFish);
+  enqueueDanmu("A", "合成中");
+  enqueueSuperChat("B", "冷却后播报", 100);
+  testDanmuSpeech("chat");
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].text, "A说，合成中");
+
+  requests[0].reject("限流");
+  await tick();
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].text, "小明说，今天玩什么游戏？");
+  testDanmuSpeech("chat");
+  assert.equal(requests.length, 2);
+  await finish(1);
+  audio[0].onended();
+
+  t.mock.timers.tick(29999);
+  assert.equal(requests.length, 2);
+  t.mock.timers.tick(1);
+  assert.equal(requests.length, 3);
+  assert.match(requests[2].text, /冷却后播报/);
+});
+
 for (const fails of [false, true]) {
   test(`a ${fails ? "failed" : "successful"} preview preserves the original Fish cooldown`, async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
