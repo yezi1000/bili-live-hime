@@ -7,6 +7,7 @@ import { DEFAULT_CONFIG } from "../src/types/config.ts";
 const requests = [];
 const audio = [];
 const errors = [];
+const notices = [];
 globalThis.window = globalThis;
 globalThis.Audio = class {
   play() {
@@ -27,7 +28,12 @@ mock.module("@tauri-apps/api/core", {
   },
 });
 mock.module("sonner", {
-  namedExports: { toast: { error: (message) => errors.push(message) } },
+  namedExports: {
+    toast: {
+      error: (message) => errors.push(message),
+      info: (message) => notices.push(message),
+    },
+  },
 });
 const {
   configureDanmuSpeech,
@@ -48,7 +54,7 @@ async function finish(index) {
 }
 afterEach(() => {
   configureDanmuSpeech();
-  requests.length = audio.length = errors.length = 0;
+  requests.length = audio.length = errors.length = notices.length = 0;
 });
 
 test("independent switches, amount, voices and stale requests", async () => {
@@ -159,6 +165,112 @@ test("preview is available for either channel with automatic speech off", async 
     "感谢小明送来的100元醒目留言，主播今天辛苦了。",
   );
   await finish(0);
+  await finish(1);
+  assert.equal(audio.length, 1);
+});
+
+const paidFish = { ...both, ttsBackend: "fish", fishTtsModel: "s3-pro" };
+
+test("queued Fish Super Chats use the amount setting at request time", async () => {
+  configureDanmuSpeech(paidFish);
+  enqueueDanmu("小明", "开始");
+  await finish(0);
+  enqueueSuperChat("A", "第一条", 100);
+  enqueueSuperChat("B", "第二条", 50);
+  configureDanmuSpeech({ ...paidFish, superChatReadAmount: false });
+  assert.equal(requests.length, 1);
+  audio[0].onended();
+  assert.equal(requests[1].text, "感谢A送来的醒目留言，第一条");
+  await finish(1);
+  configureDanmuSpeech(paidFish);
+  audio[1].onended();
+  assert.equal(requests[2].text, "感谢B送来的50元醒目留言，第二条");
+});
+
+for (const prepared of [true, false]) {
+  test(`Edge rebuilds ${prepared ? "cached" : "in-flight"} SC audio after muting amounts`, async () => {
+    configureDanmuSpeech(both);
+    enqueueDanmu("A", "播放中");
+    await finish(0);
+    enqueueSuperChat("B", "留言", 100);
+    assert.match(requests[1].text, /100元/);
+    if (prepared) await finish(1);
+    configureDanmuSpeech({ ...both, superChatReadAmount: false });
+    if (!prepared) await finish(1);
+    assert.equal(requests.length, 3);
+    assert.equal(requests[2].text, "感谢B送来的醒目留言，留言");
+    assert.ok(!audio[0].paused);
+    audio[0].onended();
+    assert.equal(audio.length, 1);
+    await finish(2);
+    assert.equal((await (await fetch(audio[1].src)).blob()).size, 3);
+  });
+}
+
+for (const fails of [false, true]) {
+  test(`a ${fails ? "failed" : "successful"} preview preserves the original Fish cooldown`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    configureDanmuSpeech(paidFish);
+    enqueueSuperChat("A", "失败", 30);
+    enqueueSuperChat("B", "等候", 100);
+    requests[0].reject("限流");
+    await tick();
+    t.mock.timers.tick(5000);
+    testDanmuSpeech("chat");
+    assert.equal(requests.length, 2);
+    assert.match(requests[1].text, /小明说/);
+    if (fails) {
+      requests[1].reject("试听失败");
+      await tick();
+    } else {
+      await finish(1);
+      audio[0].onended();
+    }
+    t.mock.timers.tick(24999);
+    assert.equal(requests.length, 2);
+    t.mock.timers.tick(1);
+    assert.equal(requests.length, 3);
+    assert.match(requests[2].text, /等候/);
+  });
+}
+
+test("repeated paid previews share one pending request and allow replay after completion", async () => {
+  configureDanmuSpeech(paidFish);
+  testDanmuSpeech("superchat");
+  testDanmuSpeech("superchat");
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].model, "s3-pro");
+  await finish(0);
+  assert.equal(audio.length, 1);
+  audio[0].onended();
+  testDanmuSpeech("superchat");
+  assert.equal(requests.length, 2);
+});
+
+test("muting an in-flight Fish price skips the stale clip without billing a retry", async () => {
+  configureDanmuSpeech(paidFish);
+  enqueueSuperChat("A", "合成中", 100);
+  enqueueSuperChat("B", "等待中", 30);
+  configureDanmuSpeech({ ...paidFish, superChatReadAmount: false });
+  assert.equal(requests.length, 1);
+  await finish(0);
+  assert.equal(audio.length, 0);
+  assert.equal(notices.length, 1);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].text, "感谢B送来的醒目留言，等待中");
+  await finish(1);
+  assert.equal(audio.length, 1);
+});
+
+test("a rejected paid preview can be requested again explicitly", async () => {
+  configureDanmuSpeech(paidFish);
+  testDanmuSpeech("chat");
+  testDanmuSpeech("chat");
+  assert.equal(requests.length, 1);
+  requests[0].reject("试听失败");
+  await tick();
+  testDanmuSpeech("chat");
+  assert.equal(requests.length, 2);
   await finish(1);
   assert.equal(audio.length, 1);
 });

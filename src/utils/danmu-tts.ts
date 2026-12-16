@@ -6,10 +6,12 @@ export type SpeechKind = "chat" | "superchat";
 
 interface Job {
   kind: SpeechKind;
-  text: string;
+  name: string;
+  body: string;
+  amount?: number;
   expires: number;
   preview?: boolean;
-  bytes?: ArrayBuffer;
+  clip?: { text: string; bytes: ArrayBuffer };
 }
 
 let config: AppConfig | undefined;
@@ -103,36 +105,49 @@ function removeJob(job: Job) {
 // Keep a prepared Edge clip in its own queue. A newly arrived Super Chat
 // can go first, even if the next ordinary clip has already been synthesized.
 function pump() {
-  if (!config || preparing || cooldown !== undefined) return;
+  if (!config || preparing || (cooldown !== undefined && !preview)) return;
   while (chats.length && chats[0].expires <= Date.now()) chats.shift();
   const job = preview ?? superChats[0] ?? chats[0];
   if (!job) return;
-  if (job.bytes) {
+  const fish = config.ttsBackend === "fish";
+  const text = speechText(job, config.superChatReadAmount);
+  // Check again after synthesis and before playback, including Edge prefetch.
+  if (job.clip && job.clip.text !== text) {
+    if (!fish) {
+      job.clip = undefined;
+    } else if (!config.superChatReadAmount) {
+      // Never resubmit a potentially billable clip or play a muted price.
+      removeJob(job);
+      toast.info("已关闭金额朗读，跳过已合成的含金额语音");
+      pump();
+      return;
+    }
+  }
+  if (job.clip) {
     if (playing) return;
     removeJob(job);
-    play(job, job.bytes);
+    play(job, job.clip.bytes);
     pump();
     return;
   }
-  if (playing && config.ttsBackend === "fish") return;
+  if (playing && fish) return;
   preparing = job;
   const sc = job.kind === "superchat";
-  const fish = config.ttsBackend === "fish";
   const request = fish
     ? invoke<ArrayBuffer>("synthesize_fish_tts", {
-        text: job.text,
+        text,
         model: config.fishTtsModel,
         referenceId: sc ? config.superChatFishVoiceId : config.fishVoiceId,
       })
     : invoke<ArrayBuffer>("synthesize_edge_tts", {
-        text: job.text,
+        text,
         voice: sc ? config.superChatTtsVoice : config.edgeTtsVoice,
       });
   void request
     .then((bytes) => {
       if (preparing !== job) return;
       preparing = undefined;
-      job.bytes = bytes;
+      job.clip = { text, bytes };
       pump();
     })
     .catch((error) => {
@@ -140,7 +155,7 @@ function pump() {
       preparing = undefined;
       removeJob(job);
       toast.error(String(error), { id: "danmu-tts-error" });
-      if (fish) {
+      if (fish && !job.preview) {
         // Do not retry a potentially billable request. Keep other paid messages.
         chats.length = 0;
         cooldown = window.setTimeout(() => {
@@ -161,18 +176,10 @@ function cleanForSpeech(value: string, limit: number) {
   return Array.from(clean).slice(0, limit).join("");
 }
 
-function speechText(
-  kind: SpeechKind,
-  username: string,
-  message: string,
-  amount?: number,
-) {
-  const body = cleanForSpeech(message, 60);
-  if (!body) return "";
-  const name = cleanForSpeech(username, 20) || "观众";
+function speechText({ kind, name, body, amount }: Job, readAmount: boolean) {
   if (kind === "chat") return `${name}说，${body}`;
   const price =
-    config?.superChatReadAmount &&
+    readAmount &&
     amount &&
     Number.isFinite(amount) &&
     amount >= 0.01 &&
@@ -184,13 +191,18 @@ function speechText(
 
 export function enqueueDanmu(username: string, message: string) {
   if (!config?.edgeTtsEnabled || cooldown !== undefined) return;
-  const text = speechText("chat", username, message);
-  if (!text) return;
+  const body = cleanForSpeech(message, 60);
+  if (!body) return;
   // Preserve the in-flight/prepared head and at most three waiting messages.
   const firstWaiting =
-    (preparing && preparing === chats[0]) || chats[0]?.bytes ? 1 : 0;
+    (preparing && preparing === chats[0]) || chats[0]?.clip ? 1 : 0;
   if (chats.length - firstWaiting >= 3) chats.splice(firstWaiting, 1);
-  chats.push({ kind: "chat", text, expires: Date.now() + 15000 });
+  chats.push({
+    kind: "chat",
+    name: cleanForSpeech(username, 20) || "观众",
+    body,
+    expires: Date.now() + 15000,
+  });
   pump();
 }
 
@@ -200,26 +212,29 @@ export function enqueueSuperChat(
   amount: number,
 ) {
   if (!config?.superChatTtsEnabled) return;
-  const text = speechText("superchat", username, message, amount);
-  if (!text) return;
-  superChats.push({ kind: "superchat", text, expires: Infinity });
+  const body = cleanForSpeech(message, 60);
+  if (!body) return;
+  superChats.push({
+    kind: "superchat",
+    name: cleanForSpeech(username, 20) || "观众",
+    body,
+    amount,
+    expires: Infinity,
+  });
   pump();
 }
 
 export function testDanmuSpeech(kind: SpeechKind) {
-  if (!config) return;
+  if (!config || preview?.kind === kind) return;
   if (playing?.job.preview) releaseAudio();
   if (preparing?.preview) preparing = undefined;
-  window.clearTimeout(cooldown);
-  cooldown = undefined;
   preview = {
     kind,
     preview: true,
     expires: Infinity,
-    text:
-      kind === "chat"
-        ? speechText(kind, "小明", "今天玩什么游戏？")
-        : speechText(kind, "小明", "主播今天辛苦了。", 100),
+    name: "小明",
+    body: kind === "chat" ? "今天玩什么游戏？" : "主播今天辛苦了。",
+    amount: kind === "superchat" ? 100 : undefined,
   };
   pump();
 }
