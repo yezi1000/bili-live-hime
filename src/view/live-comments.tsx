@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  DashboardSquare01Icon,
   Gift,
   Send,
   VerticalScrollPointIcon,
@@ -20,14 +21,15 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { type Comment } from "@/types/comment";
 import { Input } from "@/components/ui/input";
-import { getContributionRank, sendComment } from "@/api/live";
+import { sendComment } from "@/api/live";
 import { LoadingButton } from "@/components/loading-button";
 import { toast } from "sonner";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { VirtualScrollArea } from "@/components/virtual-scroll-area";
-import { useQuery } from "@tanstack/react-query";
+import { CommentOverview } from "@/components/comment-overview";
+import { useCommentFeed, useCommentRank } from "@/hooks/use-comment-feed";
 import { Spinner } from "@/components/ui/spinner";
 import { useWsStore } from "@/store/ws";
 import { useConfigStore } from "@/store/config";
@@ -42,23 +44,8 @@ interface LiveCommentsProps {
 export function LiveComments({ onDetach }: LiveCommentsProps = {}) {
   const [newMessage, setNewMessage] = useState("");
   const [autoScroll, setAutoScroll] = useState(true);
-  const [activeTab, setActiveTab] = useState<"all" | "superchat" | "audience">(
-    "all",
-  );
-  const {
-    data: rank = [],
-    // isLoading,
-    // isFetching,
-    // error,
-  } = useQuery({
-    queryKey: ["contribution-rank"],
-    queryFn: getContributionRank,
-    enabled: activeTab === "audience",
-    refetchInterval: activeTab === "audience" ? 5000 : false,
-    refetchOnWindowFocus: false,
-    select: (data) => data.item ?? [],
-    staleTime: 0,
-  });
+  const [activeTab, setActiveTab] = useCommentFeed("main");
+  const { rank, hint } = useCommentRank(activeTab);
   const { connected, connecting, connect, disconnect } = useWsStore((s) => s);
   const superChatComments = useWsStore((s) => s.superChats);
   const regularComments = useWsStore((s) => s.regularMessages);
@@ -177,7 +164,9 @@ export function LiveComments({ onDetach }: LiveCommentsProps = {}) {
                 {comment.username.slice(0, 2).toUpperCase()}
               </AvatarFallback>
             </Avatar>
-            <span className="text-sm font-bold">{comment.username}</span>
+            <span className="min-w-0 truncate text-sm font-bold">
+              {comment.username}
+            </span>
             <Badge
               className={`bg-linear-to-r ${bgColor} border-0 text-xs text-white`}>
               ¥{comment.amount || 0}
@@ -189,7 +178,7 @@ export function LiveComments({ onDetach }: LiveCommentsProps = {}) {
               })}
             </span>
           </div>
-          <p className="text-sm font-medium">{comment.message}</p>
+          <p className="text-sm font-medium wrap-anywhere">{comment.message}</p>
         </div>
       </div>
     );
@@ -259,7 +248,7 @@ export function LiveComments({ onDetach }: LiveCommentsProps = {}) {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex items-center justify-between">
         <Label className="text-xl">直播弹幕</Label>
         <div className="flex items-center gap-2">
@@ -311,11 +300,10 @@ export function LiveComments({ onDetach }: LiveCommentsProps = {}) {
       </div>
 
       <Tabs
+        className="min-h-0 flex-1"
         value={activeTab}
-        onValueChange={(v) =>
-          setActiveTab(v as "all" | "superchat" | "audience")
-        }>
-        <TabsList className="grid w-full grid-cols-3">
+        onValueChange={setActiveTab}>
+        <TabsList className="grid w-full shrink-0 grid-cols-4">
           <TabsTrigger value="all" className="gap-1 px-2 text-xs">
             <HugeiconsIcon icon={Message} className="h-3.5 w-3.5" />
             弹幕
@@ -336,10 +324,17 @@ export function LiveComments({ onDetach }: LiveCommentsProps = {}) {
             <HugeiconsIcon icon={Users} className="h-3.5 w-3.5" />
             在线榜
           </TabsTrigger>
+          <TabsTrigger value="overview" className="gap-1 px-2 text-xs">
+            <HugeiconsIcon icon={DashboardSquare01Icon} className="size-3.5" />
+            总览
+          </TabsTrigger>
         </TabsList>
+        <TabsContent value="overview" className="min-h-0">
+          <CommentOverview autoScroll={autoScroll} rank={rank} hint={hint} />
+        </TabsContent>
 
-        <TabsContent value="all" className="mt-4">
-          <div className="h-[calc(100vh-310px)] w-full">
+        <TabsContent value="all" className="min-h-0">
+          <div className="h-full w-full">
             <VirtualScrollArea
               autoScroll={autoScroll}
               items={regularComments}
@@ -348,15 +343,20 @@ export function LiveComments({ onDetach }: LiveCommentsProps = {}) {
           </div>
         </TabsContent>
 
-        <TabsContent value="superchat" className="mt-4">
-          <ScrollArea className="h-[calc(100vh-310px)] w-full rounded-md border">
+        <TabsContent value="superchat" className="min-h-0">
+          <ScrollArea className="h-full w-full rounded-md border">
             <div className="p-2">
               {superChatComments.map(renderSuperChatComment)}
             </div>
           </ScrollArea>
         </TabsContent>
-        <TabsContent value="audience" className="mt-4">
-          <ScrollArea className="h-[calc(100vh-310px)] w-full overflow-auto rounded-md border bg-background">
+        <TabsContent value="audience" className="min-h-0">
+          <ScrollArea className="h-full w-full overflow-auto rounded-md border bg-background">
+            {hint && (
+              <p className="p-4 text-center text-sm text-muted-foreground">
+                {hint}
+              </p>
+            )}
             <div className="divide-y">
               {rank
                 // .sort((a, b) => b.score - a.score)

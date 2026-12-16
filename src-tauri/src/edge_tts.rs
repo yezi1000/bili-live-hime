@@ -96,7 +96,13 @@ mod tests {
         assert!(speech_text(" \0\n\u{ffff}").is_err());
         let full = format!("{}说，{}", "名".repeat(20), "弹".repeat(60));
         assert!(speech_text(&full).is_ok());
-        assert!(speech_text(&format!("{full}！")).is_err());
+        let sc = format!(
+            "感谢{}送来的100元醒目留言，{}",
+            "名".repeat(20),
+            "弹".repeat(60)
+        );
+        assert!(speech_text(&sc).is_ok());
+        assert!(speech_text(&"弹".repeat(crate::MAX_SPEECH_CHARS + 1)).is_err());
         assert_eq!(
             speech_text("A&B <语音>\0").unwrap(),
             "A&amp;B &lt;语音&gt; "

@@ -37,6 +37,10 @@ export interface AppConfig {
   theme: "light" | "dark";
   edgeTtsEnabled: boolean;
   edgeTtsVoice: string;
+  superChatTtsEnabled: boolean;
+  superChatTtsVoice: string;
+  superChatFishVoiceId: string;
+  superChatReadAmount: boolean;
   ttsBackend: "edge" | "fish";
   fishTtsModel: "s3-pro-free" | "s3-pro";
   fishVoiceId: string;
@@ -61,6 +65,10 @@ export const DEFAULT_CONFIG: AppConfig = {
   theme: "light",
   edgeTtsEnabled: false,
   edgeTtsVoice: "zh-CN-XiaoxiaoNeural",
+  superChatTtsEnabled: false,
+  superChatTtsVoice: "zh-CN-YunxiNeural",
+  superChatFishVoiceId: "",
+  superChatReadAmount: true,
   ttsBackend: "edge",
   fishTtsModel: "s3-pro-free",
   fishVoiceId: "",

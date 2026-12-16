@@ -29,18 +29,20 @@ export default function App() {
   const isInitialized = useConfigStore((state) => state.isInitialized);
   const theme = useConfigStore((state) => state.config.theme);
   const initListeners = useWsStore((state) => state.initListeners);
-  const enabled = useConfigStore((s) => s.config.edgeTtsEnabled);
-  const voice = useConfigStore((s) => s.config.edgeTtsVoice);
-  const backend = useConfigStore((s) => s.config.ttsBackend);
-  const model = useConfigStore((s) => s.config.fishTtsModel);
-  const referenceId = useConfigStore((s) => s.config.fishVoiceId);
 
   // Both webviews receive the same events. Only the main one may speak.
   useEffect(() => {
     if (getCurrentWindow().label !== "main" || authState !== "authenticated")
       return;
-    return configureDanmuSpeech(enabled, { backend, voice, model, referenceId });
-  }, [authState, enabled, backend, voice, model, referenceId]);
+    configureDanmuSpeech(useConfigStore.getState().config);
+    const unsubscribe = useConfigStore.subscribe(({ config }) =>
+      configureDanmuSpeech(config),
+    );
+    return () => {
+      unsubscribe();
+      configureDanmuSpeech(undefined);
+    };
+  }, [authState]);
 
   useEffect(() => {
     const listener = initListeners();
@@ -99,8 +101,16 @@ export default function App() {
           <>
             <div className="flex flex-1 overflow-hidden">
               <AppSidebar activeTab={activeTab} onTabChange={setActiveTab} />
-              <main className="flex-1 overflow-y-auto p-8">
-                <div className="mx-auto max-w-2xl">
+              <main
+                className={
+                  activeTab === "comments"
+                    ? "min-w-0 flex-1 overflow-hidden p-5"
+                    : "flex-1 overflow-y-auto p-8"
+                }>
+                <div
+                  className={
+                    activeTab === "comments" ? "h-full" : "mx-auto max-w-2xl"
+                  }>
                   {activeTab === "account" && (
                     <UserProfile onLogout={handleLogout} />
                   )}
