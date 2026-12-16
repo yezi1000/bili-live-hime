@@ -4,7 +4,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { InteractWordV2 } from "@/protos/InteractWordV2";
 import { toast } from "sonner";
-import { enqueueDanmu, stopDanmuSpeech } from "@/utils/danmu-tts";
+import {
+  enqueueDanmu,
+  enqueueSuperChat,
+  stopDanmuSpeech,
+} from "@/utils/danmu-tts";
 
 interface MessageEvent {
   payload: string;
@@ -104,11 +108,11 @@ export const useWsStore = create<WsState>((set) => ({
                 (name) => typeof name === "string" && name.trim(),
               ) ?? "观众";
             set((state) => ({
-              messageId: state.messageId++,
+              messageId: state.messageId + 1,
               regularMessages: [
                 ...state.regularMessages,
                 {
-                  id: String(state.messageId),
+                  id: String(state.messageId + 1),
                   username,
                   message,
                   timestamp: new Date(),
@@ -130,11 +134,11 @@ export const useWsStore = create<WsState>((set) => ({
               base64ToBytes(obj["data"]["pb"]),
             );
             set((state) => ({
-              messageId: state.messageId++,
+              messageId: state.messageId + 1,
               regularMessages: [
                 ...state.regularMessages,
                 {
-                  id: String(state.messageId),
+                  id: String(state.messageId + 1),
                   username: pbObj.uname,
                   message: "进入直播间",
                   timestamp: new Date(),
@@ -152,11 +156,11 @@ export const useWsStore = create<WsState>((set) => ({
           }
           case "SEND_GIFT":
             set((state) => ({
-              messageId: state.messageId++,
+              messageId: state.messageId + 1,
               regularMessages: [
                 ...state.regularMessages,
                 {
-                  id: String(state.messageId),
+                  id: String(state.messageId + 1),
                   username: obj["data"]["uname"],
                   message: "",
                   timestamp: new Date(),
@@ -167,23 +171,32 @@ export const useWsStore = create<WsState>((set) => ({
               ],
             }));
             break;
-          case "SUPER_CHAT_MESSAGE":
+          case "SUPER_CHAT_MESSAGE": {
+            const data = obj.data;
+            if (typeof data?.message !== "string") break;
+            const username =
+              typeof data.user_info?.uname === "string"
+                ? data.user_info.uname
+                : "观众";
+            const amount = Number(data.price);
             set((state) => ({
-              messageId: state.messageId++,
+              messageId: state.messageId + 1,
               superChats: [
                 ...state.superChats,
                 {
-                  id: String(state.messageId++),
-                  username: obj["data"]["user_info"]["uname"],
-                  avatar: obj["data"]["user_info"]["face"],
-                  message: obj["data"]["message"],
+                  id: String(state.messageId + 1),
+                  username,
+                  avatar: data.user_info?.face,
+                  message: data.message,
                   timestamp: new Date(),
-                  amount: obj["data"]["price"],
+                  amount,
                   type: "superchat",
                 },
               ],
             }));
+            enqueueSuperChat(username, data.message, amount);
             break;
+          }
           default:
             console.log("unknown cmd:" + payload);
             break;

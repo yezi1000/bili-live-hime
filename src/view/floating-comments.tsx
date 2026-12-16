@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Award,
+  DashboardSquare01Icon,
   Medal,
   Message,
   Send,
@@ -20,21 +21,21 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Spinner } from "@/components/ui/spinner";
-import { getContributionRank, sendComment } from "@/api/live";
-import { cn } from "cn"
+import { sendComment } from "@/api/live";
+import { cn } from "cn";
 import { useConfigStore } from "@/store/config";
 import { useWsStore } from "@/store/ws";
 import type { Comment } from "@/types/comment";
-import { useQuery } from "@tanstack/react-query";
+import { CommentOverview } from "@/components/comment-overview";
+import { useCommentFeed, useCommentRank } from "@/hooks/use-comment-feed";
 import { toast } from "sonner";
-
-type Feed = "comments" | "superchats" | "audience";
 
 const OPACITY_STORAGE_KEY = "comments-window-opacity";
 
 async function dockCommentsWindow() {
   await emit("comments-window-docked");
   await getCurrentWindow().hide();
+  await getCurrentWindow().emitTo("comments", "comments-visibility");
 }
 
 function CommentRow({ comment }: { comment: Comment }) {
@@ -110,11 +111,13 @@ function SuperChatRow({ comment }: { comment: Comment }) {
 }
 
 export function FloatingComments() {
-  const [feed, setFeed] = useState<Feed>("comments");
+  const [feed, setFeed] = useCommentFeed("comments");
   const [autoScroll, setAutoScroll] = useState(true);
   const [showOpacity, setShowOpacity] = useState(false);
   const [opacity, setOpacity] = useState(() => {
-    const savedOpacity = Number(localStorage.getItem(OPACITY_STORAGE_KEY));
+    const savedOpacity = Number(
+      localStorage.getItem(OPACITY_STORAGE_KEY) ?? 80,
+    );
     return savedOpacity >= 0 && savedOpacity <= 100 ? savedOpacity : 80;
   });
   const [newMessage, setNewMessage] = useState("");
@@ -127,20 +130,13 @@ export function FloatingComments() {
   const comments = useWsStore((state) => state.regularMessages);
   const superChats = useWsStore((state) => state.superChats);
   const activeItems =
-    feed === "comments" ? comments : feed === "superchats" ? superChats : [];
+    feed === "all" ? comments : feed === "superchat" ? superChats : [];
   const {
-    data: rank = [],
+    rank,
+    hint,
     isLoading: rankLoading,
     isError: rankError,
-  } = useQuery({
-    queryKey: ["contribution-rank"],
-    queryFn: getContributionRank,
-    enabled: feed === "audience",
-    refetchInterval: feed === "audience" ? 5000 : false,
-    refetchOnWindowFocus: false,
-    select: (data) => data.item ?? [],
-    staleTime: 0,
-  });
+  } = useCommentRank(feed);
 
   const handleSendMessage = async () => {
     const message = newMessage.trim();
@@ -208,10 +204,10 @@ export function FloatingComments() {
   ]);
 
   useEffect(() => {
-    if (autoScroll && scrollRef.current) {
+    if (autoScroll && scrollRef.current && feed !== "audience") {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [activeItems.length, autoScroll]);
+  }, [activeItems.length, autoScroll, feed]);
 
   return (
     <div
@@ -288,114 +284,131 @@ export function FloatingComments() {
         </div>
       )}
 
-      <div className="grid h-9 shrink-0 grid-cols-3 border-b border-white/10 bg-card/25 p-1">
+      <div className="grid h-9 shrink-0 grid-cols-4 border-b border-white/10 bg-card/25 p-1">
         <button
           className={cn(
-            "flex items-center justify-center gap-1.5 rounded-sm text-xs transition-colors",
-            feed === "comments"
-              ? "bg-white/10 text-foreground"
+            "flex items-center justify-center gap-1 rounded-sm text-xs transition-colors",
+            feed === "all"
+              ? "bg-primary/15 font-semibold text-foreground"
               : "text-muted-foreground hover:text-foreground",
           )}
-          onClick={() => setFeed("comments")}>
+          onClick={() => setFeed("all")}>
           <HugeiconsIcon icon={Message} className="size-3.5" />
-          弹幕 {comments.length}
+          弹幕
         </button>
         <button
           className={cn(
-            "flex items-center justify-center gap-1.5 rounded-sm text-xs transition-colors",
-            feed === "superchats"
-              ? "bg-white/10 text-foreground"
+            "flex items-center justify-center gap-1 rounded-sm text-xs transition-colors",
+            feed === "superchat"
+              ? "bg-primary/15 font-semibold text-foreground"
               : "text-muted-foreground hover:text-foreground",
           )}
-          onClick={() => setFeed("superchats")}>
+          onClick={() => setFeed("superchat")}>
           <HugeiconsIcon icon={Sparkles} className="size-3.5" />
           醒目留言
         </button>
         <button
           className={cn(
-            "flex items-center justify-center gap-1.5 rounded-sm text-xs transition-colors",
+            "flex items-center justify-center gap-1 rounded-sm text-xs transition-colors",
             feed === "audience"
-              ? "bg-white/10 text-foreground"
+              ? "bg-primary/15 font-semibold text-foreground"
               : "text-muted-foreground hover:text-foreground",
           )}
           onClick={() => setFeed("audience")}>
           <HugeiconsIcon icon={Users} className="size-3.5" />
           在线榜
         </button>
+        <button
+          className={cn(
+            "flex items-center justify-center gap-1 rounded-sm text-xs",
+            feed === "overview"
+              ? "bg-primary/15 font-semibold text-foreground"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+          onClick={() => setFeed("overview")}>
+          <HugeiconsIcon icon={DashboardSquare01Icon} className="size-3.5" />
+          总览
+        </button>
       </div>
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto py-1">
-        {feed === "audience" ? (
-          rankLoading ? (
-            <div className="flex h-full items-center justify-center">
-              <Spinner />
-            </div>
-          ) : rankError ? (
-            <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
-              在线榜加载失败，稍后将自动重试
-            </div>
-          ) : rank.length === 0 ? (
-            <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
-              暂无在线榜数据
-            </div>
-          ) : (
-            <div className="divide-y divide-white/10">
-              {rank.map((user, index) => (
-                <div
-                  key={user.uid}
-                  className="flex items-center gap-2 px-3 py-2 hover:bg-white/5">
-                  <div className="flex w-5 shrink-0 items-center justify-center">
-                    {index === 0 ? (
-                      <HugeiconsIcon
-                        icon={Trophy}
-                        className="size-4 text-yellow-500"
-                      />
-                    ) : index === 1 ? (
-                      <HugeiconsIcon
-                        icon={Medal}
-                        className="size-4 text-slate-400"
-                      />
-                    ) : index === 2 ? (
-                      <HugeiconsIcon
-                        icon={Award}
-                        className="size-4 text-amber-600"
-                      />
-                    ) : (
-                      <span className="text-xs text-muted-foreground">
-                        {index + 1}
-                      </span>
-                    )}
+      {feed === "overview" ? (
+        <div className="min-h-0 flex-1 p-1">
+          <CommentOverview autoScroll={autoScroll} rank={rank} hint={hint} />
+        </div>
+      ) : (
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto py-1">
+          {feed === "audience" ? (
+            rankLoading ? (
+              <div className="flex h-full items-center justify-center">
+                <Spinner />
+              </div>
+            ) : rankError ? (
+              <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
+                在线榜加载失败，稍后将自动重试
+              </div>
+            ) : rank.length === 0 ? (
+              <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
+                暂无在线榜数据
+              </div>
+            ) : (
+              <div className="divide-y divide-white/10">
+                {rank.map((user, index) => (
+                  <div
+                    key={user.uid}
+                    className="flex items-center gap-2 px-3 py-2 hover:bg-white/5">
+                    <div className="flex w-5 shrink-0 items-center justify-center">
+                      {index === 0 ? (
+                        <HugeiconsIcon
+                          icon={Trophy}
+                          className="size-4 text-yellow-500"
+                        />
+                      ) : index === 1 ? (
+                        <HugeiconsIcon
+                          icon={Medal}
+                          className="size-4 text-slate-400"
+                        />
+                      ) : index === 2 ? (
+                        <HugeiconsIcon
+                          icon={Award}
+                          className="size-4 text-amber-600"
+                        />
+                      ) : (
+                        <span className="text-xs text-muted-foreground">
+                          {index + 1}
+                        </span>
+                      )}
+                    </div>
+                    <Avatar className="size-7 shrink-0">
+                      <AvatarImage src={user.face || "/akarin.webp"} />
+                      <AvatarFallback className="text-[10px]">
+                        {user.name.slice(0, 2).toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                      {user.name}
+                    </span>
+                    <span className="shrink-0 text-xs font-semibold text-primary">
+                      {user.score}
+                    </span>
                   </div>
-                  <Avatar className="size-7 shrink-0">
-                    <AvatarImage src={user.face || "/akarin.webp"} />
-                    <AvatarFallback className="text-[10px]">
-                      {user.name.slice(0, 2).toUpperCase()}
-                    </AvatarFallback>
-                  </Avatar>
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                    {user.name}
-                  </span>
-                  <span className="shrink-0 text-xs font-semibold text-primary">
-                    {user.score}
-                  </span>
-                </div>
-              ))}
+                ))}
+              </div>
+            )
+          ) : activeItems.length === 0 ? (
+            <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
+              {connected ? "等待新弹幕" : "登录后将自动连接直播间"}
             </div>
-          )
-        ) : activeItems.length === 0 ? (
-          <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
-            {connected ? "等待新弹幕" : "登录后将自动连接直播间"}
-          </div>
-        ) : feed === "comments" ? (
-          comments.map((comment) => (
-            <CommentRow key={comment.id} comment={comment} />
-          ))
-        ) : (
-          superChats.map((comment) => (
-            <SuperChatRow key={comment.id} comment={comment} />
-          ))
-        )}
-      </div>
+          ) : feed === "all" ? (
+            comments.map((comment) => (
+              <CommentRow key={comment.id} comment={comment} />
+            ))
+          ) : (
+            superChats.map((comment) => (
+              <SuperChatRow key={comment.id} comment={comment} />
+            ))
+          )}
+        </div>
+      )}
 
       <div className="flex shrink-0 gap-1.5 border-t border-white/10 bg-card/35 p-2">
         <Input

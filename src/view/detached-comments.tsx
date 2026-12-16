@@ -28,6 +28,7 @@ export function DetachedComments({
       await commentsWindow.show();
       await commentsWindow.setFocus();
       onDetach();
+      await commentsWindow.emitTo("comments", "comments-visibility");
     }
   };
 
@@ -35,6 +36,7 @@ export function DetachedComments({
     const commentsWindow = await WebviewWindow.getByLabel("comments");
     if (commentsWindow) {
       await commentsWindow.hide();
+      await commentsWindow.emitTo("comments", "comments-visibility");
     }
     onDock();
   };

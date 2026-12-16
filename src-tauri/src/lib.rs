@@ -10,8 +10,8 @@ use std::sync::Arc;
 use tauri::{Manager, PhysicalPosition, RunEvent, WindowEvent};
 use tokio::sync::Mutex;
 
-// A 20-character nickname, “说，” and 60 characters of chat.
-const MAX_SPEECH_CHARS: usize = 20 + 2 + 60;
+// Nickname, Super Chat introduction (including price), and message body.
+const MAX_SPEECH_CHARS: usize = 20 + 32 + 60;
 
 pub struct ConnectionState {
     handle: Option<tokio::task::JoinHandle<()>>,

@@ -32,6 +32,7 @@ export function VirtualScrollArea<T>({
 
   return (
     <div
+      data-virtual-scroll=""
       ref={parentRef}
       className="h-full w-full overflow-auto rounded-md border bg-background py-2">
       <div
