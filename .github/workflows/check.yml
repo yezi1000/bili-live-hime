@@ -59,3 +59,80 @@ jobs:
 
       - name: Build Tauri
         run: cargo build --manifest-path src-tauri/Cargo.toml --release
+
+  windows-x64:
+    name: Windows x64 installer
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          shared-key: windows-x64
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Test speech queue with mock services
+        run: node --experimental-test-module-mocks --test tests/danmu-tts.test.mjs
+
+      - name: Build Windows x64 NSIS installer
+        shell: pwsh
+        run: |
+          $config = (Resolve-Path src-tauri/windows-ci.json).Path
+          npm run tauri -- build --ci --target x86_64-pc-windows-msvc --bundles nsis --config "$config" --no-sign -- --locked
+
+      - name: Collect installer, checksum and build notes
+        id: package
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/windows-ci.json -Raw | ConvertFrom-Json).version
+          $bundle = 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis'
+          $setup = @(Get-ChildItem -LiteralPath $bundle -File -Filter '*_x64-setup.exe')
+          if ($setup.Count -ne 1 -or $setup[0].Length -eq 0) { throw 'Expected one Windows x64 NSIS installer' }
+
+          $name = "Bili-Live-Hime-TTS-$version-x64"
+          $file = "$name-Setup.exe"
+          New-Item -ItemType Directory -Path artifacts | Out-Null
+          Copy-Item -LiteralPath $setup[0].FullName -Destination "artifacts/$file"
+          $hash = (Get-FileHash "artifacts/$file" -Algorithm SHA256).Hash
+          "$hash  $file" | Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
+          @(
+            "# Bili Live Hime TTS $version · Windows x64"
+            ""
+            "构建 #$env:GITHUB_RUN_NUMBER · $env:GITHUB_EVENT_NAME · $env:GITHUB_SHA"
+            ""
+            (Get-Content docs/windows-build-notes.md -Raw)
+            ""
+            "SHA-256  `n$hash"
+          ) | Set-Content artifacts/BUILD-NOTES.md -Encoding utf8
+          Get-Content artifacts/BUILD-NOTES.md -Raw >> $env:GITHUB_STEP_SUMMARY
+          "name=$name-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+
+      - name: Upload Windows x64 installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0

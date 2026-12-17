@@ -66,6 +66,14 @@ Windows 将密钥保存到当前用户的凭据管理器，点击「移除」可
 
 ## 下载
 
+### Windows x64 测试版
+
+推送到 `main` 或创建、更新 PR 时，[check 工作流](https://github.com/yezi1000/bili-live-hime/actions/workflows/check.yml) 会构建 Windows x64 安装包。手动打包时选择 **Run workflow**，选定含此工作流配置的分支并运行。
+
+打开对应的运行记录，在 **Artifacts** 下载 `Bili-Live-Hime-TTS-版本号-x64-构建ID-尝试次数`。压缩包保留 30 天，包含未签名的 NSIS 安装包、`SHA256SUMS.txt` 和 `BUILD-NOTES.md`。请确认构建来源可信后再安装。
+
+Windows 测试版使用 [独立的 Tauri 配置](src-tauri/windows-ci.json) 和 [构建说明](docs/windows-build-notes.md)。更新版本时请同步维护这两个文件。正式 Release 仍通过 `publish` 工作流手动发布。
+
 ### 预编译版本
 * [Release](https://github.com/Rsplwe/bili-live-hime/releases/latest)
 
