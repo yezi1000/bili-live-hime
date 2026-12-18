@@ -92,8 +92,8 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Test speech queue with mock services
-        run: node --experimental-test-module-mocks --test tests/danmu-tts.test.mjs
+      - name: Test speech queue and room cover with mock services
+        run: node --experimental-test-module-mocks --test tests/danmu-tts.test.mjs tests/room-cover.test.mjs
 
       - name: Build Windows x64 NSIS installer
         shell: pwsh

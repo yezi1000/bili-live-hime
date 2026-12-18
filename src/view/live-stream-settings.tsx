@@ -34,6 +34,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Separator } from "@/components/ui/separator";
+import { RoomCoverSettings } from "@/components/room-cover-settings";
 
 export function LiveStreamSettings() {
   const [qrCodeUrl, setQrCodeUrl] = useState<string>("");
@@ -270,6 +271,8 @@ export function LiveStreamSettings() {
               </div>
             </div>
           </div>
+          <Separator />
+          <RoomCoverSettings />
           <Separator />
           <div className="space-y-4">
             <div className="flex items-center justify-between">

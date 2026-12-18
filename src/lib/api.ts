@@ -29,7 +29,6 @@ export async function request<T>(
   const state = useConfigStore.getState();
   const url = `${base_url}${endpoint}`;
   const method = options.method?.toUpperCase() || "GET";
-  console.log(`Url (${method}): ${url}`);
 
   const headers: HeadersInit = {
     ...COMMON_HEADERS,
@@ -52,7 +51,6 @@ export async function request<T>(
       const urlSP = new URLSearchParams(options.data);
       fetchOptions.body = urlSP.toString();
     }
-    console.log(fetchOptions.body);
   }
   const response = await fetch(url, fetchOptions);
   const cookieHeader = response.headers.get("set-cookie");
@@ -74,7 +72,6 @@ export async function request<T>(
   }
 
   const data = await response.json();
-  console.log(data);
 
   if (raw) {
     return data;
