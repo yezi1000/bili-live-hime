@@ -3,19 +3,21 @@ import type { AppCookie } from "@/types/config";
 import { fetch } from "@tauri-apps/plugin-http";
 import { appSign } from "@/lib/app-sign";
 
-const USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0";
-
 const COMMON_HEADERS = {
   accept: "*/*",
-  "user-agent": USER_AGENT,
-  "sec-ch-ua": `"Microsoft Edge";v="143", "Chromium";v="143", "Not A(Brand";v="24"`,
-  "sec-ch-ua-mobile": "?0",
-  "sec-ch-ua-platform": `"Windows"`,
   "sec-fetch-dest": "empty",
   "sec-fetch-mode": "cors",
   "sec-fetch-site": "same-site",
 };
+
+export class ApiError extends Error {
+  readonly code: number;
+
+  constructor(code: number, message: string) {
+    super(`API Request Error: ${message || "Unknown Error"} (${code})`);
+    this.code = code;
+  }
+}
 
 export async function request<T>(
   base_url: string,
@@ -32,6 +34,8 @@ export async function request<T>(
 
   const headers: HeadersInit = {
     ...COMMON_HEADERS,
+    // Tauri sends these requests natively. Use the current WebView identity.
+    "user-agent": navigator.userAgent,
     ...options.headers,
     cookie: state.getCookieString(),
   };
@@ -54,7 +58,12 @@ export async function request<T>(
   }
   const response = await fetch(url, fetchOptions);
   const cookieHeader = response.headers.get("set-cookie");
-  if (cookieHeader) {
+  // Never restore a previous session from a response that arrived after logout.
+  if (
+    cookieHeader &&
+    !options.signal?.aborted &&
+    useConfigStore.getState().config.cookies === state.config.cookies
+  ) {
     const cookies: AppCookie[] = [];
     cookieHeader.split(",").forEach((cookie: string) => {
       const [name, value] = cookie.split(";")[0].split("=");
@@ -77,9 +86,7 @@ export async function request<T>(
     return data;
   }
   if (data.code !== 0 || data.data === null) {
-    throw new Error(
-      `API Request Error: ${data.message || "Unknown Error"} (${data.code})`,
-    );
+    throw new ApiError(data.code, data.message);
   }
   return data.data;
 }

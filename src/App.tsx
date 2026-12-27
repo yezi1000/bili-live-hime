@@ -14,7 +14,7 @@ import { useWsStore } from "./store/ws";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FloatingComments } from "@/view/floating-comments";
 import { DetachedComments } from "@/view/detached-comments";
-import { listen } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { configureDanmuSpeech } from "@/utils/danmu-tts";
 
 type AuthState = "loading" | "login" | "authenticated";
@@ -24,6 +24,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabType>("account");
   const [authState, setAuthState] = useState<AuthState>("loading");
   const [commentsDetached, setCommentsDetached] = useState(false);
+  const [listenersReady, setListenersReady] = useState(false);
 
   const init = useConfigStore((state) => state.init);
   const isInitialized = useConfigStore((state) => state.isInitialized);
@@ -45,12 +46,24 @@ export default function App() {
   }, [authState]);
 
   useEffect(() => {
+    let disposed = false;
     const listener = initListeners();
-
+    void listener.then(() => {
+      if (!disposed) setListenersReady(true);
+    });
     return () => {
+      disposed = true;
       listener.then((f) => f());
     };
   }, [initListeners]);
+
+  // Both windows listen, but only the main window starts a connection. A
+  // rejected ticket or a manual disconnect must not trigger an automatic retry.
+  useEffect(() => {
+    if (!isCommentsWindow && listenersReady && authState === "authenticated") {
+      void useWsStore.getState().connect();
+    }
+  }, [authState, isCommentsWindow, listenersReady]);
 
   useEffect(() => {
     if (isCommentsWindow) return;
@@ -82,9 +95,12 @@ export default function App() {
     setAuthState("loading");
   };
 
-  const handleLogout = () => {
-    const state = useConfigStore.getState();
-    state.clearAuth();
+  const handleLogout = async () => {
+    await useWsStore.getState().disconnect();
+    useWsStore.setState(useWsStore.getInitialState());
+    useConfigStore.getState().clearAuth();
+    setCommentsDetached(false);
+    void emitTo("comments", "account-logout");
     setAuthState("login");
   };
 

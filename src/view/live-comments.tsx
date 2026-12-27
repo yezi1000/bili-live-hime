@@ -32,7 +32,6 @@ import { CommentOverview } from "@/components/comment-overview";
 import { useCommentFeed, useCommentRank } from "@/hooks/use-comment-feed";
 import { Spinner } from "@/components/ui/spinner";
 import { useWsStore } from "@/store/ws";
-import { useConfigStore } from "@/store/config";
 
 const intToHexColor = (color: number) =>
   `#${color.toString(16).padStart(6, "0")}`;
@@ -49,7 +48,6 @@ export function LiveComments({ onDetach }: LiveCommentsProps = {}) {
   const { connected, connecting, connect, disconnect } = useWsStore((s) => s);
   const superChatComments = useWsStore((s) => s.superChats);
   const regularComments = useWsStore((s) => s.regularMessages);
-  const { uid, roomId, roomToken } = useConfigStore((s) => s.config);
 
   const handleSendMessage = async () => {
     try {
@@ -270,7 +268,7 @@ export function LiveComments({ onDetach }: LiveCommentsProps = {}) {
             disabled={connecting}
             onClick={async () => {
               if (!connected) {
-                await connect(uid, roomId, roomToken);
+                await connect();
               } else {
                 await disconnect();
               }

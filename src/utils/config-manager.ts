@@ -32,6 +32,8 @@ export class ConfigManager {
 
       const content = await readTextFile(CONFIG_FILENAME, { baseDir: DIR });
       const parsed = JSON.parse(content);
+      // Older builds persisted the short-lived chat credential.
+      delete parsed.roomToken;
       return { ...DEFAULT_CONFIG, ...parsed };
     } catch (error) {
       console.error("加载配置失败，使用默认值:", error);

@@ -54,7 +54,6 @@ export interface AppConfig {
   areaId: string;
   img_url: string;
   sub_url: string;
-  roomToken: string;
   isOpenLive: boolean;
   streams: Stream[];
 }
@@ -82,7 +81,6 @@ export const DEFAULT_CONFIG: AppConfig = {
   areaId: "",
   img_url: "",
   sub_url: "",
-  roomToken: "",
   isOpenLive: false,
   streams: [],
 };
