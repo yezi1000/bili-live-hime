@@ -17,6 +17,15 @@ const COMMON_HEADERS = {
   "sec-fetch-site": "same-site",
 };
 
+export class ApiError extends Error {
+  readonly code: number;
+
+  constructor(code: number, message: string) {
+    super(`API Request Error: ${message || "Unknown Error"} (${code})`);
+    this.code = code;
+  }
+}
+
 export async function request<T>(
   base_url: string,
   endpoint: string,
@@ -54,7 +63,12 @@ export async function request<T>(
   }
   const response = await fetch(url, fetchOptions);
   const cookieHeader = response.headers.get("set-cookie");
-  if (cookieHeader) {
+  // Never restore a previous session from a response that arrived after logout.
+  if (
+    cookieHeader &&
+    !options.signal?.aborted &&
+    useConfigStore.getState().config.cookies === state.config.cookies
+  ) {
     const cookies: AppCookie[] = [];
     cookieHeader.split(",").forEach((cookie: string) => {
       const [name, value] = cookie.split(";")[0].split("=");
@@ -77,9 +91,7 @@ export async function request<T>(
     return data;
   }
   if (data.code !== 0 || data.data === null) {
-    throw new Error(
-      `API Request Error: ${data.message || "Unknown Error"} (${data.code})`,
-    );
+    throw new ApiError(data.code, data.message);
   }
   return data.data;
 }

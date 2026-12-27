@@ -4,6 +4,7 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useWsStore } from "@/store/ws";
+import { useConfigStore } from "@/store/config";
 import { LiveComments } from "@/view/live-comments";
 
 interface DetachedCommentsProps {
@@ -25,6 +26,7 @@ export function DetachedComments({
   const showComments = async () => {
     const commentsWindow = await WebviewWindow.getByLabel("comments");
     if (commentsWindow) {
+      await useConfigStore.getState().flush();
       await commentsWindow.show();
       await commentsWindow.setFocus();
       onDetach();
@@ -54,7 +56,7 @@ export function DetachedComments({
         <h2 className="text-xl font-semibold">弹幕已拆分为悬浮窗</h2>
         <div className="flex items-center justify-center gap-2">
           <Badge variant={connected ? "default" : "secondary"}>
-            {connected ? "已连接" : "等待连接"}
+            {connected ? "已连接" : "未连接"}
           </Badge>
           <Badge variant="outline">{messageCount} 条消息</Badge>
         </div>

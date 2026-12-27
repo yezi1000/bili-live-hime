@@ -4,6 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { InteractWordV2 } from "@/protos/InteractWordV2";
 import { toast } from "sonner";
+import { getRoomToken } from "@/api/live";
+import { ApiError } from "@/lib/api";
+import { useConfigStore } from "@/store/config";
 import {
   enqueueDanmu,
   enqueueSuperChat,
@@ -39,18 +42,19 @@ interface WsState {
 
   initListeners: () => Promise<() => void>;
 
-  connect: (uid: number, room: number, token: string) => Promise<void>;
+  connect: () => Promise<void>;
   disconnect: () => Promise<void>;
 
   setWatchedUser: (v: number) => void;
   setPopularity: (v: number) => void;
   setOnlineCount: (v: number) => void;
 
-  setConnected: (v: boolean) => void;
   addMessage: (msg: Comment) => void;
 }
 
-export const useWsStore = create<WsState>((set) => ({
+let pending: AbortController | undefined;
+
+export const useWsStore = create<WsState>((set, get) => ({
   connected: false,
   connecting: false,
   regularMessages: [],
@@ -65,16 +69,7 @@ export const useWsStore = create<WsState>((set) => ({
   setWatchedUser: (v) => set({ watchedUser: v }),
   setPopularity: (v) => set({ popularity: v }),
 
-  setConnected: (v) => set({ connected: v }),
   initListeners: async () => {
-    try {
-      const isConnected = await invoke<boolean>("comment_is_connected");
-      set({ connected: isConnected, connecting: false });
-    } catch (error) {
-      console.error("Failed to query comment connection status:", error);
-      set({ connected: false, connecting: false });
-    }
-
     const unlistenSuccess = await listen<ConnectionEvent>(
       "connection-success",
       (event) => {
@@ -207,11 +202,16 @@ export const useWsStore = create<WsState>((set) => ({
     const unlistenError = await listen<ErrorEvent>(
       "connection-error",
       (event) => {
-        console.error("Connection error:", event.payload.error);
-        toast.error(`Connection error: ${event.payload.error}`);
-        set({ connecting: false });
+        toast.error(event.payload.error, { id: "danmu-connection" });
       },
     );
+
+    try {
+      const connected = await invoke<boolean>("comment_is_connected");
+      if (!get().connecting) set({ connected });
+    } catch (error) {
+      console.error("Failed to query comment connection status:", error);
+    }
 
     return () => {
       unlistenSuccess();
@@ -220,34 +220,57 @@ export const useWsStore = create<WsState>((set) => ({
       unlistenError();
     };
   },
-  connect: async (uid: number, room: number, token: string) => {
+  connect: async () => {
+    if (get().connected || get().connecting) return;
+    const { uid, roomId } = useConfigStore.getState().config;
+    if (!uid || !roomId) {
+      toast.error("未获取到直播间，请确认已开通直播间");
+      return;
+    }
+    const request = new AbortController();
+    pending = request;
     set({ connecting: true });
+    const timer = setTimeout(() => request.abort(), 10000);
     try {
+      const token = await getRoomToken(roomId, request.signal);
+      if (pending !== request) return;
+      request.signal.throwIfAborted();
+      const current = useConfigStore.getState().config;
+      if (
+        current.uid !== uid ||
+        current.roomId !== roomId ||
+        !current.cookies.length
+      ) {
+        set({ connecting: false });
+        return;
+      }
+      // Rust reports success only after the server accepts this credential.
       await invoke("comment_connect", {
         host: "broadcastlv.chat.bilibili.com",
         port: 2243,
-        uid: uid,
-        room: room,
-        token: token,
+        uid,
+        room: roomId,
+        token,
       });
     } catch (error) {
-      const message = String(error);
-      if (!message.includes("Already connected")) {
-        toast.error(`connect error: ${message}`);
-      }
-      try {
-        const isConnected = await invoke<boolean>("comment_is_connected");
-        set({ connected: isConnected, connecting: false });
-      } catch (statusError) {
-        console.error(
-          "Failed to query comment connection status:",
-          statusError,
-        );
-        set({ connected: false, connecting: false });
-      }
+      if (pending !== request) return;
+      set({ connecting: false });
+      const reason = request.signal.aborted
+        ? "获取弹幕令牌超时"
+        : error instanceof ApiError
+          ? `B 站未能提供弹幕令牌（${error.code}）`
+          : "弹幕连接失败";
+      toast.error(`${reason}，可稍后点击底部「连接弹幕」重试`, {
+        id: "danmu-connection",
+      });
+    } finally {
+      clearTimeout(timer);
+      if (pending === request) pending = undefined;
     }
   },
   disconnect: async () => {
+    pending?.abort();
+    pending = undefined;
     set({ connecting: true });
     try {
       await invoke("comment_disconnect");

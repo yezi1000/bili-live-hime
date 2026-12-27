@@ -7,6 +7,7 @@ interface ConfigState {
   config: AppConfig;
   isInitialized: boolean;
   init: () => Promise<void>;
+  flush: () => Promise<void>;
   updateConfig: (patch: Partial<AppConfig>) => void;
 
   setCookies: (cookies: AppCookie[]) => void;
@@ -28,6 +29,10 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
   init: async () => {
     const savedConfig = await ConfigManager.load();
     set({ config: savedConfig, isInitialized: true });
+  },
+
+  flush: async () => {
+    await debouncedSave.flush();
   },
 
   updateConfig: (patch) => {
@@ -56,8 +61,15 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
   },
 
   clearAuth: () => {
+    debouncedSave.cancel();
     const emptyConfig = {
       ...get().config,
+      uid: 0,
+      roomId: 0,
+      username: null,
+      avatar: null,
+      streams: [],
+      isOpenLive: false,
       csrf: null,
       cookies: [],
     };

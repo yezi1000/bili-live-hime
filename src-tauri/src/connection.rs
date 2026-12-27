@@ -4,7 +4,10 @@ use bytes::{Buf, BufMut, BytesMut};
 use futures::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
-use tokio::{net::TcpStream, time::interval};
+use tokio::{
+    net::TcpStream,
+    time::{interval, timeout},
+};
 use tokio_util::codec::{Decoder, Encoder, Framed};
 
 use crate::utils::{brotli_decode, zlib_decode};
@@ -32,7 +35,7 @@ impl Opcode {
     pub const HEADERBEAT_REPLY: u32 = 3;
     pub const NORMAL: u32 = 5;
     pub const AUTH: u32 = 7;
-    pub const AUTH_REPLAY: u32 = 8;
+    pub const AUTH_REPLY: u32 = 8;
 }
 
 pub struct ProtocolVersion;
@@ -87,6 +90,13 @@ impl Decoder for ProtocolCodec {
         let protocol_version = u16::from_be_bytes([src[6], src[7]]);
         let opcode = u32::from_be_bytes([src[8], src[9], src[10], src[11]]);
         let sequence = u32::from_be_bytes([src[12], src[13], src[14], src[15]]);
+
+        if header_size < 16 || u32::from(header_size) > total_size {
+            return Err(Self::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Invalid message header size",
+            ));
+        }
 
         if total_size > 10_000_000 {
             return Err(Self::Error::new(
@@ -157,6 +167,24 @@ struct AuthPayload {
     key: String,
 }
 
+#[derive(Deserialize)]
+struct AuthReply {
+    code: i64,
+}
+
+fn validate_auth_reply(reply: &Message) -> Result<(), String> {
+    if reply.header.opcode != Opcode::AUTH_REPLY {
+        return Err("未收到弹幕鉴权回执".into());
+    }
+    // Do not include the server payload in errors or logs.
+    let ack: AuthReply =
+        serde_json::from_slice(&reply.payload).map_err(|_| "弹幕鉴权回执格式错误")?;
+    if ack.code != 0 {
+        return Err(format!("弹幕鉴权失败（{}），请重新连接", ack.code));
+    }
+    Ok(())
+}
+
 pub struct SocketClient {
     app_handle: AppHandle,
 }
@@ -205,7 +233,7 @@ impl SocketClient {
             let total_size = header.total_size as usize;
             let header_size = header.header_size as usize;
 
-            if offset + total_size > buffer.len() || header_size > total_size {
+            if header_size < 16 || offset + total_size > buffer.len() || header_size > total_size {
                 break;
             }
 
@@ -222,7 +250,21 @@ impl SocketClient {
         }
     }
 
-    fn emit_error(&self, msg: impl Into<String>) {
+    pub fn emit_status(&self, connected: bool) {
+        let (event, status) = if connected {
+            ("connection-success", "connected")
+        } else {
+            ("connection-closed", "disconnected")
+        };
+        let _ = self.app_handle.emit(
+            event,
+            ConnectionEvent {
+                status: status.into(),
+            },
+        );
+    }
+
+    pub fn emit_error(&self, msg: impl Into<String>) {
         let _ = self
             .app_handle
             .emit("connection-error", ErrorEvent { error: msg.into() });
@@ -246,83 +288,101 @@ impl SocketClient {
         }
     }
 
-    pub async fn connection(
-        &self,
+    pub async fn connect(
         host: String,
         port: u16,
         uid: u64,
         room: u32,
         auth_token: String,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let addr = format!("{}:{}", host, port);
-        let stream = match TcpStream::connect(&addr).await {
-            Ok(s) => s,
-            Err(e) => {
-                self.emit_error(format!("Connection failed: {}", e));
-                return Err(e.into());
-            }
-        };
-
-        let _ = self.app_handle.emit(
-            "connection-success",
-            ConnectionEvent {
-                status: "connected".to_string(),
-            },
-        );
-
+    ) -> Result<Framed<TcpStream, ProtocolCodec>, String> {
+        let stream = timeout(
+            Duration::from_secs(10),
+            TcpStream::connect((host.as_str(), port)),
+        )
+        .await
+        .map_err(|_| "连接弹幕服务器超时")?
+        .map_err(|_| "无法连接弹幕服务器")?;
         let mut framed = Framed::new(stream, ProtocolCodec);
 
         let auth_obj = AuthPayload {
-            uid: uid,
+            uid,
             roomid: room,
             protover: 3,
             platform: "web".to_owned(),
             r#type: 2,
             key: auth_token,
         };
-        let auth_json = serde_json::to_string(&auth_obj)?;
-        let verification = Message::verification(1, auth_json.into_bytes());
-        if let Err(e) = framed.send(verification).await {
-            self.emit_error(format!("Failed to send auth: {}", e));
-            return Err(e.into());
-        }
+        let auth_json = serde_json::to_vec(&auth_obj).map_err(|_| "无法生成弹幕鉴权请求")?;
+        timeout(Duration::from_secs(10), async {
+            framed
+                .send(Message::verification(1, auth_json))
+                .await
+                .map_err(|_| "发送弹幕鉴权请求失败")?;
+            let reply = framed
+                .next()
+                .await
+                .ok_or("弹幕服务器在鉴权时断开连接")?
+                .map_err(|_| "读取弹幕鉴权回执失败")?;
+            validate_auth_reply(&reply)
+        })
+        .await
+        .map_err(|_| "弹幕鉴权超时")??;
+        Ok(framed)
+    }
 
+    pub async fn receive(
+        &self,
+        mut framed: Framed<TcpStream, ProtocolCodec>,
+    ) -> Result<(), String> {
         let mut sequence = 2u32;
         let mut heartbeat_interval = interval(Duration::from_secs(30));
         heartbeat_interval.tick().await;
 
         loop {
             tokio::select! {
-                Some(result) = framed.next() => {
-                    match result {
-                        Ok(msg) => {
-                            self.handle_incoming_message(msg);
-                        }
-                        Err(e) => {
-                            self.emit_error(format!("Receive error: {}", e));
-                            break;
-                        }
-                    }
+                result = framed.next() => {
+                    let msg = result.ok_or("弹幕服务器已断开，请重新连接")?
+                        .map_err(|_| "接收弹幕失败，请重新连接")?;
+                    self.handle_incoming_message(msg);
                 }
                 _ = heartbeat_interval.tick() => {
                     let heartbeat = Message::heartbeat(sequence);
                     sequence += 1;
 
-                    if let Err(e) = framed.send(heartbeat).await {
-                        self.emit_error(format!("Heartbeat error: {}", e));
-                        break;
-                    }
+                    framed.send(heartbeat).await.map_err(|_| "弹幕心跳发送失败，请重新连接")?;
                 }
             }
         }
+    }
+}
 
-        let _ = self.app_handle.emit(
-            "connection-closed",
-            ConnectionEvent {
-                status: "disconnected".to_string(),
-            },
-        );
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-        Ok(())
+    #[test]
+    fn accepts_only_successful_auth_reply() {
+        let payload = br#"{"code":0,"data":{}}"#;
+        let ack = Message::new(Opcode::AUTH_REPLY, 1, payload.to_vec());
+        assert!(validate_auth_reply(&ack).is_ok());
+        let other = Message::new(Opcode::NORMAL, 1, payload.to_vec());
+        assert!(validate_auth_reply(&other).is_err());
+    }
+
+    #[test]
+    fn rejects_missing_or_malformed_codes() {
+        for payload in ["", "{}", r#"{"code":"0"}"#] {
+            let ack = Message::new(Opcode::AUTH_REPLY, 1, payload.as_bytes().to_vec());
+            assert!(validate_auth_reply(&ack).is_err());
+        }
+    }
+
+    #[test]
+    fn rejection_reports_only_the_code() {
+        let payload = br#"{"code":-101,"message":"secret"}"#;
+        let ack = Message::new(Opcode::AUTH_REPLY, 1, payload.to_vec());
+        let error = validate_auth_reply(&ack).unwrap_err();
+        assert!(error.contains("-101"));
+        assert!(!error.contains("secret"));
     }
 }

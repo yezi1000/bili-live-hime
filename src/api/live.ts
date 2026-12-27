@@ -10,16 +10,6 @@ interface RoomId {
   room_id: number;
 }
 
-interface RoomTokenInfo {
-  token: string;
-  host_list: {
-    host: string;
-    port: number;
-    wss_port: number;
-    ws_port: number;
-  }[];
-}
-
 interface LiveVersion {
   curr_version: string;
   build: number;
@@ -134,21 +124,28 @@ export async function getAreaList(): Promise<ParentArea[]> {
   );
 }
 
-export async function getRoomToken(roomId: number): Promise<RoomTokenInfo> {
-  const config = useConfigStore.getState().config;
-  //type=0&web_location=444.8
-  const query = encWbi({ id: roomId, type: 0 }, config.img_url, config.sub_url);
-  console.log(query);
-  return request<RoomTokenInfo>(
+// Fetch a fresh PC chat credential for this connection only.
+export async function getRoomToken(roomId: number, signal: AbortSignal) {
+  const query = new URLSearchParams({
+    room_id: String(roomId),
+    platform: "pc",
+    player: "web",
+  });
+  const data = await request<{ token?: string }>(
     BASE_URL,
-    `/xlive/web-room/v1/index/getDanmuInfo?${query}`,
+    `/room/v1/Danmu/getConf?${query}`,
     {
+      signal,
       headers: {
         origin: "https://live.bilibili.com",
-        referer: "https://live.bilibili.com/",
+        referer: `https://live.bilibili.com/${roomId}`,
       },
     },
   );
+  if (typeof data?.token !== "string" || !data.token.trim()) {
+    throw new Error("B 站未返回弹幕令牌");
+  }
+  return data.token;
 }
 
 export async function getLiveVersion(): Promise<LiveVersion> {

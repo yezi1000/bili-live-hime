@@ -5,7 +5,8 @@ import { useWsStore } from "@/store/ws";
 import { HugeiconsIcon } from "@hugeicons/react";
 
 export function StatusBar() {
-  const { onlineCount, watchedUser, connected } = useWsStore((s) => s);
+  const { onlineCount, watchedUser, connected, connecting, connect } =
+    useWsStore((s) => s);
 
   const formatNumber = (num: number) => {
     if (num >= 10000) {
@@ -37,6 +38,14 @@ export function StatusBar() {
         </div>
       </div>
       <div className="flex items-center gap-2">
+        {!connected && !connecting && (
+          <button
+            type="button"
+            className="cursor-pointer text-primary hover:underline"
+            onClick={() => void connect()}>
+            连接弹幕
+          </button>
+        )}
         <Badge
           variant="outline"
           className={
@@ -52,7 +61,7 @@ export function StatusBar() {
           ) : (
             <>
               <HugeiconsIcon icon={WifiOff} />
-              未连接
+              {connecting ? "连接中" : "未连接"}
             </>
           )}
         </Badge>

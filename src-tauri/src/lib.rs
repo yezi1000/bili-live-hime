@@ -13,8 +13,10 @@ use tokio::sync::Mutex;
 // Nickname, Super Chat introduction (including price), and message body.
 const MAX_SPEECH_CHARS: usize = 20 + 32 + 60;
 
+#[derive(Default)]
 pub struct ConnectionState {
     handle: Option<tokio::task::JoinHandle<()>>,
+    authenticated: bool,
 }
 
 pub type AppState = Arc<Mutex<ConnectionState>>;
@@ -25,7 +27,7 @@ pub fn run() {
     // Select one before either client opens its first TLS connection.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let app = tauri::Builder::default()
-        .manage(AppState::new(Mutex::new(ConnectionState { handle: None })))
+        .manage(AppState::default())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())

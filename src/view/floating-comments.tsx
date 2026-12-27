@@ -123,10 +123,8 @@ export function FloatingComments() {
   const [newMessage, setNewMessage] = useState("");
   const [isSending, setIsSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const attemptedCredentials = useRef<string | null>(null);
-  const config = useConfigStore((state) => state.config);
   const reloadConfig = useConfigStore((state) => state.init);
-  const { connected, connecting, connect } = useWsStore((state) => state);
+  const { connected, connecting } = useWsStore((state) => state);
   const comments = useWsStore((state) => state.regularMessages);
   const superChats = useWsStore((state) => state.superChats);
   const activeItems =
@@ -169,39 +167,26 @@ export function FloatingComments() {
   }, []);
 
   useEffect(() => {
-    if (config.uid && config.roomId && config.roomToken) return;
-    const timer = window.setInterval(() => void reloadConfig(), 3000);
-    return () => window.clearInterval(timer);
-  }, [config.roomId, config.roomToken, config.uid, reloadConfig]);
+    // Only sending comments and loading the ranking need the current account.
+    const appWindow = getCurrentWindow();
+    const unlisten = appWindow.listen("comments-visibility", reloadConfig);
+    const logout = appWindow.listen("account-logout", () => {
+      useWsStore.setState(useWsStore.getInitialState());
+      useConfigStore.setState({
+        config: useConfigStore.getInitialState().config,
+      });
+      setNewMessage("");
+      void appWindow.hide();
+    });
+    return () => {
+      void unlisten.then((dispose) => dispose());
+      void logout.then((dispose) => dispose());
+    };
+  }, [reloadConfig]);
 
   useEffect(() => {
     localStorage.setItem(OPACITY_STORAGE_KEY, String(opacity));
   }, [opacity]);
-
-  useEffect(() => {
-    if (
-      connected ||
-      connecting ||
-      !config.uid ||
-      !config.roomId ||
-      !config.roomToken
-    ) {
-      return;
-    }
-
-    const credentials = `${config.uid}:${config.roomId}:${config.roomToken}`;
-    if (attemptedCredentials.current === credentials) return;
-
-    attemptedCredentials.current = credentials;
-    void connect(config.uid, config.roomId, config.roomToken);
-  }, [
-    config.roomId,
-    config.roomToken,
-    config.uid,
-    connect,
-    connected,
-    connecting,
-  ]);
 
   useEffect(() => {
     if (autoScroll && scrollRef.current && feed !== "audience") {
@@ -232,7 +217,7 @@ export function FloatingComments() {
           直播弹幕
         </strong>
         <span data-tauri-drag-region className="text-xs text-muted-foreground">
-          {connected ? "实时" : connecting ? "连接中" : "等待直播间"}
+          {connected ? "实时" : connecting ? "连接中" : "未连接"}
         </span>
         <div className="ml-auto flex items-center gap-0.5">
           <Button
@@ -396,7 +381,7 @@ export function FloatingComments() {
             )
           ) : activeItems.length === 0 ? (
             <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
-              {connected ? "等待新弹幕" : "登录后将自动连接直播间"}
+              {connected ? "等待新弹幕" : "请在主窗口连接弹幕"}
             </div>
           ) : feed === "all" ? (
             comments.map((comment) => (
