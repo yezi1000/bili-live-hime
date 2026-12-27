@@ -3,15 +3,8 @@ import type { AppCookie } from "@/types/config";
 import { fetch } from "@tauri-apps/plugin-http";
 import { appSign } from "@/lib/app-sign";
 
-const USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0";
-
 const COMMON_HEADERS = {
   accept: "*/*",
-  "user-agent": USER_AGENT,
-  "sec-ch-ua": `"Microsoft Edge";v="143", "Chromium";v="143", "Not A(Brand";v="24"`,
-  "sec-ch-ua-mobile": "?0",
-  "sec-ch-ua-platform": `"Windows"`,
   "sec-fetch-dest": "empty",
   "sec-fetch-mode": "cors",
   "sec-fetch-site": "same-site",
@@ -41,6 +34,8 @@ export async function request<T>(
 
   const headers: HeadersInit = {
     ...COMMON_HEADERS,
+    // Tauri sends these requests natively. Use the current WebView identity.
+    "user-agent": navigator.userAgent,
     ...options.headers,
     cookie: state.getCookieString(),
   };

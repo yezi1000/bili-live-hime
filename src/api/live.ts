@@ -124,21 +124,18 @@ export async function getAreaList(): Promise<ParentArea[]> {
   );
 }
 
-// Fetch a fresh PC chat credential for this connection only.
+// Sign each connection attempt with the keys from the current login.
 export async function getRoomToken(roomId: number, signal: AbortSignal) {
-  const query = new URLSearchParams({
-    room_id: String(roomId),
-    platform: "pc",
-    player: "web",
-  });
+  const { img_url, sub_url } = useConfigStore.getState().config;
+  const query = encWbi({ id: roomId, type: 0 }, img_url, sub_url);
   const data = await request<{ token?: string }>(
     BASE_URL,
-    `/room/v1/Danmu/getConf?${query}`,
+    `/xlive/web-room/v1/index/getDanmuInfo?${query}`,
     {
       signal,
       headers: {
         origin: "https://live.bilibili.com",
-        referer: `https://live.bilibili.com/${roomId}`,
+        referer: "https://live.bilibili.com/",
       },
     },
   );

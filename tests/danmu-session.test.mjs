@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { beforeEach, mock, test } from "node:test";
+import { encWbi } from "../src/lib/wbi.ts";
 
 registerHooks({
   resolve(id, context, next) {
@@ -80,13 +81,15 @@ const cookies = [
 ];
 const ok = (data) => ({ code: 0, data });
 const blocked = { code: -352, message: "-352" };
+const imgKey = "a".repeat(32);
+const subKey = "b".repeat(32);
 const account = ok({
   mid: 23,
   uname: "test",
   face: "",
   wbi_img: {
-    img_url: "https://example.org/a.png",
-    sub_url: "https://example.org/b.png",
+    img_url: `https://example.org/${imgKey}.png`,
+    sub_url: `https://example.org/${subKey}.png`,
   },
 });
 
@@ -96,6 +99,8 @@ beforeEach(async () => {
     cookies,
     uid: 23,
     roomId: 45,
+    img_url: imgKey,
+    sub_url: subKey,
     roomToken: "expired",
   });
   await config.getState().init();
@@ -149,14 +154,45 @@ test("only an explicit unauthenticated account response clears login", async () 
   assert.deepEqual(config.getState().config.cookies, []);
 });
 
-test("one PC ticket per attempt, server acknowledgement required, retry uses a new ticket", async () => {
+test("account and chat requests use the current WebView UA without stale client hints", async (t) => {
+  let userAgent = "TestWebView/1.0";
+  t.mock.getter(globalThis, "navigator", () => ({ userAgent }));
+  replies.push(
+    account,
+    ok({ room_id: 45 }),
+    ok([]),
+    blocked,
+    ok({ token: "new" }),
+  );
+  assert.equal(await initializeAccount(() => {}), true);
+  await ws.getState().connect();
+  assert.equal(requests.length, 4);
+  for (const { headers } of requests) {
+    assert.equal(headers["user-agent"], userAgent);
+    assert.ok(!Object.keys(headers).some((key) => key.startsWith("sec-ch-ua")));
+  }
+  userAgent = "TestWebView/2.0";
+  await ws.getState().connect();
+  assert.equal(requests.length, 5);
+  assert.equal(requests[4].headers["user-agent"], userAgent);
+  assert.equal(commands[0].args.token, "new");
+  await config.getState().flush();
+});
+
+test("one signed ticket per attempt, server acknowledgement required, retry signs again", async (t) => {
+  let now = 1800000000000;
+  t.mock.method(Date, "now", () => now);
+  const endpoint =
+    "https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo";
   replies.push(ok({ token: "first" }), ok({ token: "second" }));
   await Promise.all([ws.getState().connect(), ws.getState().connect()]);
   assert.equal(requests.length, 1);
   assert.equal(
     requests[0].url.href,
-    "https://api.live.bilibili.com/room/v1/Danmu/getConf?room_id=45&platform=pc&player=web",
+    `${endpoint}?${encWbi({ id: 45, type: 0 }, imgKey, subKey)}`,
   );
+  assert.equal(requests[0].headers.origin, "https://live.bilibili.com");
+  assert.equal(requests[0].headers.referer, "https://live.bilibili.com/");
   assert.equal(requests[0].headers.cookie, "SESSDATA=session; bili_jct=csrf");
   assert.equal(commands[0].name, "comment_connect");
   assert.equal(commands[0].args.uid, 23);
@@ -168,7 +204,13 @@ test("one PC ticket per attempt, server acknowledgement required, retry uses a n
   events.get("connection-closed")({ payload: {} });
   assert.equal(ws.getState().connecting, false);
   assert.equal(requests.length, 1);
+  now += 2000;
   await ws.getState().connect();
+  assert.equal(
+    requests[1].url.href,
+    `${endpoint}?${encWbi({ id: 45, type: 0 }, imgKey, subKey)}`,
+  );
+  assert.notEqual(requests[1].url.href, requests[0].url.href);
   assert.equal(commands[1].args.token, "second");
   events.get("connection-success")({ payload: {} });
   assert.equal(ws.getState().connected, true);
